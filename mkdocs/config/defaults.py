@@ -141,6 +141,10 @@ class MkDocsConfig(base.Config):
     """Enabling strict mode causes MkDocs to stop the build when a problem is
     encountered rather than display an error."""
 
+    public_sections = c.Type(bool, default=False)
+    """Enabling public mode causes MkDocs to hide sections of pages that are listed in the
+    `private_sections` metadata of each page. This mode is incompatible with dirty builds."""
+
     remote_branch = c.Type(str, default='gh-pages')
     """The remote branch to commit to when using gh-deploy."""
 

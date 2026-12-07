@@ -17,6 +17,13 @@ from markdown.util import AMP_SUBSTITUTE
 
 from mkdocs import utils
 from mkdocs.structure import StructureItem
+from mkdocs.structure.public_sections import (
+    PublicSectionsApplyTreeprocessor,
+    PublicSectionsPrepareTreeprocessor,
+    _filter_toc_tokens,
+    serialize_public_page,
+    strip_cross_page_hidden_links,
+)
 from mkdocs.structure.toc import get_toc
 from mkdocs.utils import _removesuffix, get_build_date, get_markdown_title, meta, weak_property
 from mkdocs.utils.rendering import get_heading_text
@@ -282,6 +289,14 @@ class Page(StructureItem):
         extract_title_ext = _ExtractTitleTreeprocessor()
         extract_title_ext._register(md)
 
+        prepare_ext: PublicSectionsPrepareTreeprocessor | None = None
+        apply_ext: PublicSectionsApplyTreeprocessor | None = None
+        if config.public_sections:
+            prepare_ext = PublicSectionsPrepareTreeprocessor(self, config, relative_path_ext)
+            prepare_ext._register(md)
+            apply_ext = PublicSectionsApplyTreeprocessor(self, prepare_ext, relative_path_ext)
+            apply_ext._register(md)
+
         self.content = md.convert(self.markdown)
         self.toc = get_toc(getattr(md, 'toc_tokens', []))
         self._title_from_render = extract_title_ext.title
@@ -291,8 +306,46 @@ class Page(StructureItem):
         if log.getEffectiveLevel() > logging.DEBUG:
             self.links_to_anchors = relative_path_ext.links_to_anchors
 
+        self._public_sections_prepare_processor = prepare_ext
+        self._public_sections_apply_processor = apply_ext
+        if apply_ext is not None:
+            assert prepare_ext is not None
+            self.hidden_anchor_ids = prepare_ext.hidden_anchor_ids
+            # Rebuild the table of contents without the hidden headings. Public
+            # headings keep the exact same anchor IDs as in a regular build.
+            if self.hidden_anchor_ids:
+                self.toc = get_toc(
+                    _filter_toc_tokens(getattr(md, 'toc_tokens', []), self.hidden_anchor_ids)
+                )
+            # Re-serialize the filtered tree: this drops every hidden section
+            # while public headings keep the anchor IDs assigned above. Links to
+            # hidden anchors of *other* pages are stripped by `build()` once all
+            # pages have been rendered, after which the content is serialized.
+            self.content = serialize_public_page(self)
+            if self.hidden_anchor_ids:
+                self.present_anchor_ids = self.present_anchor_ids - self.hidden_anchor_ids
+
+    def apply_cross_page_hidden_links(self, files: Files) -> None:
+        """
+        Strip links to hidden anchors of other pages and re-serialize the page.
+
+        Only meaningful in public mode and called after every page has been
+        rendered, so the hidden anchor sets of all target pages are known.
+        """
+        if self._public_sections_apply_processor is None:
+            return
+        strip_cross_page_hidden_links(self, files)
+        self.content = serialize_public_page(self)
+
     present_anchor_ids: set[str] | None = None
     """Anchor IDs that this page contains (can be linked to in this page)."""
+
+    hidden_anchor_ids: set[str] = set()
+    """In public mode, anchor IDs of the headings and other elements that were
+    hidden from this page. Empty in regular builds."""
+
+    _public_sections_prepare_processor: PublicSectionsPrepareTreeprocessor | None = None
+    _public_sections_apply_processor: PublicSectionsApplyTreeprocessor | None = None
 
     links_to_anchors: dict[File, dict[str, str]] | None = None
     """Links to anchors in other files that this page contains.
@@ -349,6 +402,9 @@ class _RelativePathTreeprocessor(markdown.treeprocessors.Treeprocessor):
         self.files = files
         self.config = config
         self.links_to_anchors: dict[File, dict[str, str]] = {}
+        # In public mode, the original hrefs of links located inside sections
+        # that will be hidden. Such links are exempt from all link checks.
+        self.hidden_link_hrefs: set[str] = set()
 
     def run(self, root: etree.Element) -> etree.Element:
         """
@@ -421,6 +477,11 @@ class _RelativePathTreeprocessor(markdown.treeprocessors.Treeprocessor):
 
         absolute_link = None
         warning_level, warning = 0, ''
+
+        # In public mode, links inside sections that will be hidden do not
+        # participate in any link checks.
+        if url in self.hidden_link_hrefs:
+            return url
 
         # Ignore URLs unless they are a relative link to a source file.
         if scheme or netloc:  # External link.

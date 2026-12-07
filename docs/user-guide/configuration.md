@@ -707,6 +707,62 @@ This is also available as a command line flag: `--strict`.
 
 **default**: `false`
 
+### public_sections
+
+Builds a public edition of the documentation by hiding selected sections of
+each page, so that the same Markdown sources can be published both internally
+and externally. Set to `true` to enable public mode.
+
+The sections to hide are declared per page with the `private_sections` field in
+the page's YAML metadata. It contains a list of the anchor IDs of the headings
+that start a private section:
+
+```yaml
+---
+private_sections:
+  - internal-notes
+  - rollout-plan
+---
+# Page title
+
+## Public step
+
+This paragraph is included in every build.
+
+## Internal notes
+
+This paragraph and everything up to the next heading of the same or a higher
+level is left out of the public build.
+```
+
+A private section starts at the named heading and ends right before the next
+top-level Markdown heading of the same or a higher level (or at the end of the
+page if there is none). Headings inside fenced code blocks and block quotes do
+not delimit sections. Overlapping sections are combined, and the anchor IDs of
+the remaining public headings are unchanged.
+
+The field must be a list of unique, non-empty strings without a leading `#`,
+and every entry must match the anchor ID of a top-level Markdown `h2`–`h6`
+heading of that page. Omitting the field or setting it to an empty list hides
+nothing. An invalid field, or an anchor ID that does not match a heading,
+aborts the build and reports the source page path.
+
+In public mode, hidden content is removed from the page body, the page table
+of contents and the built-in search index (`search/search_index.json`),
+including both the page record and the per-section records. A Markdown link
+from visible content to a hidden heading keeps its displayed text but loses
+its `href`; it is never redirected to a same-named public heading, and it is
+treated as a link to a missing anchor according to
+[`validation.links.anchors`](#validation). Links that are themselves inside a
+hidden section do not participate in any link checks.
+
+Public mode always performs a clean build: combining it with `mkdocs build
+--dirty` or `build(config, dirty=True)` aborts before anything is written, and
+a successful public build into an existing output directory removes any
+previously built files that contained hidden content.
+
+**default**: `false`
+
 ### dev_addr
 
 Determines the address used when running `mkdocs serve`. Must be of the format

@@ -250,6 +250,12 @@ def build(config: MkDocsConfig, *, serve_url: str | None = None, dirty: bool = F
     """Perform a full site build."""
     logger = logging.getLogger('mkdocs')
 
+    if config.public_sections and dirty:
+        raise Abort(
+            "The 'public_sections' config option is incompatible with dirty builds. "
+            "Run a clean build instead."
+        )
+
     # Add CountHandler for strict mode
     warning_counter = utils.CountHandler()
     warning_counter.setLevel(logging.WARNING)
@@ -314,6 +320,15 @@ def build(config: MkDocsConfig, *, serve_url: str | None = None, dirty: bool = F
                 "but will be excluded from `mkdocs build` per `draft_docs` config:\n  - "
                 + "\n  - ".join(excluded)
             )
+
+        if config.public_sections:
+            # All pages are rendered now, so the hidden anchor sets of every
+            # target page are known. Strip links to hidden anchors across pages
+            # before any page content is written out.
+            log.debug("Stripping cross-page links to hidden sections.")
+            for file in files.documentation_pages(inclusion=inclusion):
+                assert file.page is not None
+                file.page.apply_cross_page_hidden_links(files)
 
         # Run `env` plugin events.
         env = config.plugins.on_env(env, config=config, files=files)

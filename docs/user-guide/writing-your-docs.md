@@ -422,6 +422,11 @@ parser encounters an error, then MkDocs does not recognize the section as
 meta-data, the page's `meta` attribute will be empty, and the section is not
 removed from the document.
 
+The `private_sections` meta-data key accepts a list of heading anchor IDs whose
+sections are hidden from the public build enabled by the
+[`public_sections`](configuration.md#public_sections) configuration option. See
+that option for the full rules and an example.
+
 #### MultiMarkdown Style Meta-Data
 
 MultiMarkdown style meta-data uses a format first introduced by the
